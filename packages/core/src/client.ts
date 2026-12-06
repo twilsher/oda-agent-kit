@@ -338,6 +338,43 @@ export class OdaClient {
     return item;
   }
 
+  /**
+   * Set the total cart quantity for a product.
+   *
+   * The Oda cart items endpoint adds the posted quantity to the existing one.
+   * This method reads the cart and posts the difference. When the quantity
+   * goes down, or the product is on more than one cart line, it removes every
+   * line for the product and then adds the target quantity, so the cart ends
+   * with one line for the product.
+   */
+  async setCartQuantity(productId: number, quantity: number): Promise<OdaCartItem> {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new Error('quantity must be a positive integer; use removeFromCart to remove a product');
+    }
+
+    const current = await this.getRawCart();
+    const lines = this.getRawCartItems(current).filter((item) => item.product.id === productId);
+    const currentQuantity = lines.reduce((sum, item) => sum + item.quantity, 0);
+
+    let raw: OdaRawCart = current;
+    if (lines.length <= 1 && quantity > currentQuantity) {
+      raw = await this.postCartItems([{ product_id: productId, quantity: quantity - currentQuantity }]);
+    } else if (lines.length > 1 || quantity < currentQuantity) {
+      await this.postCartItems(lines.flatMap((item) => this.buildRemoveCartItemMutations(item)));
+      raw = await this.postCartItems([{ product_id: productId, quantity }]);
+    }
+
+    const items = normalizeCart(raw).items.filter((item) => item.product.id === productId);
+    const total = items.reduce((sum, item) => sum + item.quantity, 0);
+    if (items.length !== 1 || total !== quantity) {
+      throw new OdaApiError(
+        500,
+        `Cart has ${total} of product ${productId} on ${items.length} line(s) after setting quantity ${quantity}`,
+      );
+    }
+    return items[0];
+  }
+
   /** Apply a product quantity delta through the cart items endpoint. */
   async updateCartItemQuantity(productId: number, quantity: number): Promise<OdaCart> {
     const raw = await this.post(
@@ -560,6 +597,10 @@ export class OdaClient {
 
   private async getRawCart(): Promise<OdaRawCart> {
     return this.get('/cart/?group-by=recipes', OdaRawCartSchema);
+  }
+
+  private async postCartItems(items: OdaCartMutationItem[]): Promise<OdaRawCart> {
+    return this.post('/cart/items/?group_by=recipes', { items }, OdaRawCartSchema);
   }
 
   private getRawCartItems(raw: OdaRawCart): OdaRawCartItem[] {

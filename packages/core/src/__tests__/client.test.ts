@@ -678,3 +678,93 @@ describe('OdaClient', () => {
     expect(httpClient.request).not.toHaveBeenCalled();
   });
 });
+
+describe('OdaClient.setCartQuantity', () => {
+  const baseLine = cartFixture.groups[0].items[0];
+
+  function cartWithLines(quantities: number[]) {
+    return {
+      ...cartFixture,
+      groups: [{
+        ...cartFixture.groups[0],
+        items: quantities.map((quantity, index) => ({ ...baseLine, item_id: 501 + index, quantity })),
+      }],
+    };
+  }
+
+  function createCartHttpClient(before: number[], after: number[]): OdaHttpClient {
+    return {
+      request: jest.fn(async ({ method, path }) => {
+        if (method === 'GET' && path === '/cart/?group-by=recipes') return createJsonResponse(cartWithLines(before));
+        if (method === 'POST' && path === '/cart/items/?group_by=recipes') return createJsonResponse(cartWithLines(after));
+        throw new Error(`Unexpected request: ${method} ${path}`);
+      }),
+    };
+  }
+
+  function postedBodies(httpClient: OdaHttpClient): unknown[] {
+    return (httpClient.request as jest.Mock).mock.calls
+      .filter(([request]) => request.method === 'POST')
+      .map(([request]) => JSON.parse(request.body));
+  }
+
+  it('sets the total to 3 when the cart has 2, instead of adding 3', async () => {
+    const httpClient = createCartHttpClient([2], [3]);
+    const item = await new OdaClient({ httpClient }).setCartQuantity(123, 3);
+
+    expect(item.quantity).toBe(3);
+    expect(postedBodies(httpClient)).toEqual([{ items: [{ product_id: 123, quantity: 1 }] }]);
+  });
+
+  it('adds the full quantity when the product is not in the cart', async () => {
+    const httpClient = createCartHttpClient([], [2]);
+    const item = await new OdaClient({ httpClient }).setCartQuantity(123, 2);
+
+    expect(item.quantity).toBe(2);
+    expect(postedBodies(httpClient)).toEqual([{ items: [{ product_id: 123, quantity: 2 }] }]);
+  });
+
+  it('changes nothing when the cart already has the target quantity', async () => {
+    const httpClient = createCartHttpClient([1], [1]);
+    const item = await new OdaClient({ httpClient }).setCartQuantity(123, 1);
+
+    expect(item.quantity).toBe(1);
+    expect(postedBodies(httpClient)).toEqual([]);
+  });
+
+  it('lowers the quantity by removing the product and adding the target', async () => {
+    const httpClient = createCartHttpClient([3], [1]);
+    const item = await new OdaClient({ httpClient }).setCartQuantity(123, 1);
+
+    expect(item.quantity).toBe(1);
+    expect(postedBodies(httpClient)).toEqual([
+      { items: [{ product_id: 123, quantity: -3 }] },
+      { items: [{ product_id: 123, quantity: 1 }] },
+    ]);
+  });
+
+  it('merges a product on two cart lines into one line with the target total', async () => {
+    const httpClient = createCartHttpClient([1, 2], [2]);
+    const item = await new OdaClient({ httpClient }).setCartQuantity(123, 2);
+
+    expect(item.quantity).toBe(2);
+    expect(postedBodies(httpClient)).toEqual([
+      { items: [{ product_id: 123, quantity: -1 }, { product_id: 123, quantity: -2 }] },
+      { items: [{ product_id: 123, quantity: 2 }] },
+    ]);
+  });
+
+  it('reports an error when the cart does not end with the target quantity on one line', async () => {
+    const httpClient = createCartHttpClient([1], [1, 2]);
+
+    await expect(new OdaClient({ httpClient }).setCartQuantity(123, 3))
+      .rejects.toThrow('Cart has 3 of product 123 on 2 line(s) after setting quantity 3');
+  });
+
+  it('rejects quantity 0 so callers use removeFromCart', async () => {
+    const httpClient = createCartHttpClient([1], [1]);
+
+    await expect(new OdaClient({ httpClient }).setCartQuantity(123, 0)).rejects.toThrow('positive integer');
+    expect(httpClient.request).not.toHaveBeenCalled();
+  });
+});

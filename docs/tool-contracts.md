@@ -285,6 +285,14 @@ Input:
 }
 ```
 
+`quantity` is the target total for the product in the cart. It is not an
+amount to add. The Oda cart items endpoint adds the posted quantity, so the
+tool reads the cart and posts the difference. When the quantity goes down, or
+the product is on more than one cart line, the tool removes every line for the
+product and then adds the target quantity. The cart ends with one line for the
+product. If the cart does not match the target after the update, the tool
+returns an error.
+
 `quantity: 0` is accepted as a remove-by-product alias and uses the same Oda
 cart update endpoint as `oda_remove_from_cart`.
 

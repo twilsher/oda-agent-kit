@@ -66,7 +66,7 @@ function createMockOdaClient(): Parameters<typeof createOdaMcpServer>[0] {
       currency: 'NOK',
       item_count: 0,
     }),
-    addToCart: jest.fn().mockResolvedValue({
+    setCartQuantity: jest.fn().mockResolvedValue({
       id: 10,
       product: {
         id: 123,
@@ -221,7 +221,7 @@ describe('createOdaMcpServer', () => {
         productId: 123, quantity: 1, confirmed: true,
       } });
       expect(rejected.isError).toBe(true);
-      expect(odaClient.addToCart).not.toHaveBeenCalled();
+      expect(odaClient.setCartQuantity).not.toHaveBeenCalled();
       const product = await mcpClient.callTool({ name: 'oda_get_product', arguments: { product_id: 123 } });
       expect(product.isError).not.toBe(true);
       expect(odaClient.getProduct).toHaveBeenCalledWith(123);
@@ -434,7 +434,7 @@ describe('createOdaMcpServer', () => {
 
       expect((result as { isError?: boolean }).isError).toBe(true);
       expect(getTextResult(result)).toContain('confirmed=true');
-      expect(odaClient.addToCart).not.toHaveBeenCalled();
+      expect(odaClient.setCartQuantity).not.toHaveBeenCalled();
     } finally {
       await Promise.all([mcpClient.close(), server.close()]);
     }
@@ -450,7 +450,7 @@ describe('createOdaMcpServer', () => {
         arguments: { product_id: 123, quantity: 2, confirmed: true },
       });
 
-      expect(odaClient.addToCart).toHaveBeenCalledWith(123, 2);
+      expect(odaClient.setCartQuantity).toHaveBeenCalledWith(123, 2);
       expect(JSON.parse(getTextResult(addResult))).toEqual(expect.objectContaining({
         quantity: 2,
         warnings: [],
@@ -462,8 +462,8 @@ describe('createOdaMcpServer', () => {
 
   it.each(['Utsolgt fra leverandor', null])('warns visibly about unavailable adds with reason %s', async (description) => {
     const odaClient = createMockOdaClient();
-    const item = await odaClient.addToCart(123, 2);
-    (odaClient.addToCart as jest.Mock).mockClear().mockResolvedValue({
+    const item = await odaClient.setCartQuantity(123, 2);
+    (odaClient.setCartQuantity as jest.Mock).mockClear().mockResolvedValue({
       ...item,
       product: { ...item.product, availability: { is_available: false, description } },
     });
@@ -479,7 +479,7 @@ describe('createOdaMcpServer', () => {
         code: 'product_unavailable', product_id: 123,
         message: expect.stringContaining(description ?? 'is unavailable'),
       }]);
-      expect(odaClient.addToCart).toHaveBeenCalledTimes(1);
+      expect(odaClient.setCartQuantity).toHaveBeenCalledTimes(1);
     } finally {
       await Promise.all([mcpClient.close(), server.close()]);
     }
@@ -495,7 +495,7 @@ describe('createOdaMcpServer', () => {
         arguments: { product_id: 123, quantity: 0, confirmed: true },
       });
 
-      expect(odaClient.addToCart).not.toHaveBeenCalled();
+      expect(odaClient.setCartQuantity).not.toHaveBeenCalled();
       expect(odaClient.removeFromCart).toHaveBeenCalledWith(123);
       expect(JSON.parse(getTextResult(result))).toEqual(expect.objectContaining({
         item_count: 0,

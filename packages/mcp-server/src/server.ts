@@ -52,7 +52,7 @@ interface OdaMcpClient {
   searchProducts(query: string): Promise<OdaSearchResponse>;
   getProduct(productId: number): Promise<OdaProduct>;
   getCart(): Promise<OdaCart>;
-  addToCart(productId: number, quantity: number): Promise<OdaCartItem>;
+  setCartQuantity(productId: number, quantity: number): Promise<OdaCartItem>;
   removeFromCart(productId: number): Promise<OdaCart>;
   removeCartLine(cartLineId: number): Promise<OdaCart>;
   applyShoppingListToCart(shoppingListId: number): Promise<OdaCart>;
@@ -242,10 +242,10 @@ export function createOdaMcpServer(client: OdaMcpClient, options: OdaMcpServerOp
   server.registerTool(
     'oda_add_to_cart',
     {
-      description: 'Add a product to the Oda cart after explicit user confirmation. Check top-level warnings for unavailable products; an add does not guarantee delivery. Does not place an order.',
+      description: 'Set the total cart quantity for a product after explicit user confirmation. The quantity is the target total, not an amount to add: if the cart has 2 and quantity is 3, the cart ends with 3. The cart ends with one line for the product. Quantity 0 removes the product. Check top-level warnings for unavailable products; an add does not guarantee delivery. Does not place an order.',
       inputSchema: z.object({
-        product_id: z.number().int().positive().describe('The Oda product ID to add'),
-        quantity: z.number().int().nonnegative().describe('Quantity to set/add for this product. Use 0 to remove it.'),
+        product_id: z.number().int().positive().describe('The Oda product ID'),
+        quantity: z.number().int().nonnegative().describe('Target total quantity of this product in the cart. Use 0 to remove it.'),
         confirmed: z.boolean().describe('Must be true only after the user explicitly approved this cart change'),
       }),
       annotations: MUTATION_TOOL_ANNOTATIONS,
@@ -256,7 +256,7 @@ export function createOdaMcpServer(client: OdaMcpClient, options: OdaMcpServerOp
         return createJsonResult(await client.removeFromCart(product_id));
       }
 
-      const item = await client.addToCart(product_id, quantity);
+      const item = await client.setCartQuantity(product_id, quantity);
       return createJsonResult({ ...item, warnings: getCartItemWarnings(item) });
     },
   );
